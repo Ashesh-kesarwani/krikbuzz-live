@@ -5,6 +5,7 @@ import { allowedWebOrigins, env } from './config/env';
 import { errorHandler, notFoundHandler } from './http/errors';
 import { authRouter } from './modules/auth/routes';
 import { createMatchesRouter } from './modules/matches/routes';
+import { createPredictionsRouter } from './modules/predictions/routes';
 import { getFallbackBus, type EventBus } from './realtime/bus';
 
 export interface AppDependencies {
@@ -41,6 +42,7 @@ export function createApp(deps: AppDependencies = {}): Express {
 
   app.use('/api/auth', authRouter);
   app.use('/api/matches', createMatchesRouter(bus));
+  app.use('/api/matches', createPredictionsRouter());
 
   app.use(notFoundHandler);
   app.use(errorHandler);
