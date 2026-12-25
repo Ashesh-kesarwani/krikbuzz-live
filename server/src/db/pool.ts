@@ -36,7 +36,7 @@ export function getDirectPool(): pg.Pool {
   return directPool;
 }
 
-export type Queryable = Pick<pg.Pool, 'query'> | Pick<pg.PoolClient, 'query'>;
+export type Queryable = pg.Pool | pg.PoolClient;
 
 export interface TxOptions {
   pool?: pg.Pool;

@@ -1,12 +1,19 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
-import { allowedWebOrigins } from './config/env';
+import { allowedWebOrigins, env } from './config/env';
 import { errorHandler, notFoundHandler } from './http/errors';
 import { authRouter } from './modules/auth/routes';
+import { createMatchesRouter } from './modules/matches/routes';
+import { getFallbackBus, type EventBus } from './realtime/bus';
 
-export function createApp(): Express {
+export interface AppDependencies {
+  bus?: EventBus;
+}
+
+export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
+  const bus = deps.bus ?? getFallbackBus();
   app.disable('x-powered-by');
   // Trust the first proxy hop (Fly Proxy / local reverse proxy) for req.ip.
   app.set('trust proxy', 1);
@@ -33,6 +40,7 @@ export function createApp(): Express {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/matches', createMatchesRouter(bus));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

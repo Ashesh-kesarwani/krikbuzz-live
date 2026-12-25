@@ -170,9 +170,19 @@ export interface AskResponse {
   proof: AskProof;
 }
 
+/**
+ * Ball events are flattened onto the wire. Live balls carry the latest match state;
+ * replay balls are history and the authoritative state follows in a `resumed` event.
+ */
+export type WsBallEvent = Ball &
+  (
+    | { type: 'ball'; replay?: false; publishedAt: number; state: MatchState }
+    | { type: 'ball'; replay: true; publishedAt?: number; state?: undefined }
+  );
+
 /** Events pushed from the server over /ws. */
 export type WsServerEvent =
-  | ({ type: 'ball'; replay?: boolean; publishedAt: number; state: MatchState } & Ball)
+  | WsBallEvent
   | { type: 'resumed'; missed: number; lastSeq: number; state: MatchState }
   | { type: 'commentary'; seq: number; text: string; source: CommentarySource }
   | { type: 'chat'; message: ChatMessage }

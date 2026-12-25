@@ -23,6 +23,7 @@ const envSchema = z
     DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
 
     REDIS_URL: z.string().min(1).optional(),
+    REDIS_CHANNEL: z.string().min(1).default('krikbuzz:events'),
 
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     JWT_EXPIRES_IN: z.string().min(2).default('7d'),
