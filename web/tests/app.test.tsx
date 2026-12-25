@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { App } from '../src/App';
 
 describe('App scaffold', () => {
-  it('renders the Krikbuzz Live heading', () => {
+  it('renders Krikbuzz Live header and loading/connecting state', () => {
     render(<App />);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Real-time cricket/i);
-    expect(screen.getByText(/Krikbuzz Live/i)).toBeInTheDocument();
+    expect(screen.getByText(/Krikbuzz/i)).toBeInTheDocument();
+    expect(screen.getByText(/Loading the live match centre/i)).toBeInTheDocument();
   });
 });
