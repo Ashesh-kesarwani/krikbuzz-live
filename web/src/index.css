@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(1100px 520px at 50% -10%, rgba(34, 230, 255, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(182, 255, 59, 0.06), transparent 60%),
+    #050914;
+}
+
+/* Respect users who ask the OS for reduced motion. Individual components also check this. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
