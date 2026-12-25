@@ -4,12 +4,15 @@ import helmet from 'helmet';
 import { allowedWebOrigins, env } from './config/env';
 import { errorHandler, notFoundHandler } from './http/errors';
 import { authRouter } from './modules/auth/routes';
+import { createChatRouter } from './modules/chat/routes';
+import type { ModerationService } from './modules/chat/moderation';
 import { createMatchesRouter } from './modules/matches/routes';
 import { createPredictionsRouter } from './modules/predictions/routes';
 import { getFallbackBus, type EventBus } from './realtime/bus';
 
 export interface AppDependencies {
   bus?: EventBus;
+  moderation?: ModerationService;
 }
 
 export function createApp(deps: AppDependencies = {}): Express {
@@ -43,6 +46,7 @@ export function createApp(deps: AppDependencies = {}): Express {
   app.use('/api/auth', authRouter);
   app.use('/api/matches', createMatchesRouter(bus));
   app.use('/api/matches', createPredictionsRouter());
+  app.use('/api/matches', createChatRouter({ bus, moderation: deps.moderation }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

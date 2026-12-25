@@ -1,18 +1,26 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 
-/** Error with an HTTP status, stable machine-readable code and optional details. */
+/** Error with an HTTP status, stable machine-readable code, optional details and headers. */
 export class AppError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details?: unknown;
+  readonly headers?: Record<string, string>;
 
-  constructor(status: number, code: string, message: string, details?: unknown) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: unknown,
+    headers?: Record<string, string>,
+  ) {
     super(message);
     this.name = 'AppError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.headers = headers;
   }
 }
 
@@ -40,8 +48,12 @@ export function unprocessable(code: string, message: string, details?: unknown):
   return new AppError(422, code, message, details);
 }
 
-export function tooManyRequests(message: string, details?: unknown): AppError {
-  return new AppError(429, 'RATE_LIMITED', message, details);
+export function tooManyRequests(
+  message: string,
+  details?: unknown,
+  headers?: Record<string, string>,
+): AppError {
+  return new AppError(429, 'RATE_LIMITED', message, details, headers);
 }
 
 export function notFoundHandler(req: Request, res: Response): void {
@@ -56,6 +68,9 @@ export function errorHandler(error: unknown, _req: Request, res: Response, next:
   }
 
   if (error instanceof AppError) {
+    if (error.headers) {
+      for (const [name, value] of Object.entries(error.headers)) res.setHeader(name, value);
+    }
     res.status(error.status).json({
       error: error.message,
       code: error.code,
