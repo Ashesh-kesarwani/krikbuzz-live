@@ -47,6 +47,11 @@ const envSchema = z
     GEMINI_API_KEY: z.string().default(''),
     GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
     AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(6000),
+    AI_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(20).default(3),
+    AI_COOLDOWN_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+
+    ASK_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(30),
+    ASK_RATE_WINDOW_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
 
     VAPID_PUBLIC_KEY: z.string().default(''),
     VAPID_PRIVATE_KEY: z.string().default(''),

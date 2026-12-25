@@ -3,6 +3,7 @@ import { badRequest } from '../../http/errors';
 import { requireAdmin, requireAuth } from '../../http/middleware/auth';
 import type { EventBus } from '../../realtime/bus';
 import { getFallbackBus } from '../../realtime/bus';
+import type { AiClient } from '../ai/provider';
 import { produceNextBall } from '../simulator/engine';
 import { publishBallResult } from '../simulator/publisher';
 import { listBallsSince } from './balls';
@@ -22,7 +23,7 @@ function parseSince(value: unknown): number {
   return numeric;
 }
 
-export function createMatchesRouter(bus: EventBus = getFallbackBus()): Router {
+export function createMatchesRouter(bus: EventBus = getFallbackBus(), ai?: AiClient): Router {
   const router = Router();
 
   // Returns { matches: [...] } — one entry for the always-live demo match.
@@ -48,7 +49,7 @@ export function createMatchesRouter(bus: EventBus = getFallbackBus()): Router {
   // Admin-only manual delivery. Uses the exact same locking path as the ticker.
   router.post('/:id/simulate', requireAuth, requireAdmin, async (req, res) => {
     const result = await produceNextBall(String(req.params.id));
-    await publishBallResult(bus, result);
+    await publishBallResult(bus, result, { ai });
     res.status(201).json(result);
   });
 

@@ -1,13 +1,45 @@
 import type { EventBus } from '../../realtime/bus';
+import { getDefaultAiClient, type AiClient } from '../ai/provider';
+import { upgradeBallCommentary } from '../commentary/service';
 import { getLeaderboard } from '../predictions/service';
+import { ensureTemplateSummary, upgradeSummaryWithAi } from '../summaries/service';
 import type { ProduceBallResult } from './engine';
 
+export interface PublishOptions {
+  /** AI client for optional background upgrades. Defaults to the env-configured client. */
+  ai?: AiClient;
+  logger?: (message: string) => void;
+}
+
+export interface PublishOutcome {
+  /**
+   * Background AI work started for this delivery (commentary upgrade, innings-summary upgrade).
+   * It never rejects; production ignores it, tests can await it to assert upgrades deterministically.
+   */
+  pending: Promise<void>;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
- * Publish a produced ball and, if any predictions were settled by it, the settlement and
- * refreshed leaderboards. The ball event is always published first so scores update first.
+ * Publish a produced ball and all events that follow from it, in order:
+ *   1. `ball` (live) — always first so scores update before anything derived from them,
+ *   2. `predictions_settled` and refreshed `leaderboard` events when an over settled picks,
+ *   3. `summary` (template, stored immediately) when the delivery ended an innings,
+ *   4. in the background, never blocking the feed: AI commentary upgrade -> `commentary`,
+ *      and an AI innings-summary upgrade -> `summary`.
  */
-export async function publishBallResult(bus: EventBus, result: ProduceBallResult): Promise<void> {
+export async function publishBallResult(
+  bus: EventBus,
+  result: ProduceBallResult,
+  options: PublishOptions = {},
+): Promise<PublishOutcome> {
+  const ai = options.ai ?? getDefaultAiClient();
+  const logger = options.logger ?? ((message: string) => console.warn(message));
   const matchId = result.state.matchId;
+
   await bus.publish({
     type: 'ball',
     matchId,
@@ -17,47 +49,78 @@ export async function publishBallResult(bus: EventBus, result: ProduceBallResult
   });
 
   const settlement = result.settlement;
-  if (!settlement || settlement.settled <= 0) return;
+  if (settlement && settlement.settled > 0) {
+    const reason = {
+      innings: settlement.innings,
+      over: settlement.over,
+      runs: settlement.runs,
+      bucket: settlement.bucket,
+      settled: settlement.settled,
+    };
 
-  const reason = {
-    innings: settlement.innings,
-    over: settlement.over,
-    runs: settlement.runs,
-    bucket: settlement.bucket,
-    settled: settlement.settled,
-  };
+    await bus.publish({
+      type: 'predictions_settled',
+      matchId,
+      cycleId: settlement.cycleId,
+      innings: settlement.innings,
+      over: settlement.over,
+      runs: settlement.runs,
+      bucket: settlement.bucket,
+      settled: settlement.settled,
+    });
 
-  await bus.publish({
-    type: 'predictions_settled',
-    matchId,
-    cycleId: settlement.cycleId,
-    innings: settlement.innings,
-    over: settlement.over,
-    runs: settlement.runs,
-    bucket: settlement.bucket,
-    settled: settlement.settled,
-  });
+    const currentCycleId = result.state.cycleId;
+    const [allTime, currentCycle] = await Promise.all([
+      getLeaderboard(matchId, 'all'),
+      getLeaderboard(matchId, 'cycle', currentCycleId),
+    ]);
 
-  const currentCycleId = result.state.cycleId;
-  const [allTime, currentCycle] = await Promise.all([
-    getLeaderboard(matchId, 'all'),
-    getLeaderboard(matchId, 'cycle', currentCycleId),
-  ]);
+    await bus.publish({
+      type: 'leaderboard',
+      matchId,
+      scope: 'all',
+      cycleId: currentCycleId,
+      leaderboard: allTime,
+      reason,
+    });
+    await bus.publish({
+      type: 'leaderboard',
+      matchId,
+      scope: 'cycle',
+      cycleId: currentCycleId,
+      leaderboard: currentCycle,
+      reason,
+    });
+  }
 
-  await bus.publish({
-    type: 'leaderboard',
-    matchId,
-    scope: 'all',
-    cycleId: currentCycleId,
-    leaderboard: allTime,
-    reason,
-  });
-  await bus.publish({
-    type: 'leaderboard',
-    matchId,
-    scope: 'cycle',
-    cycleId: currentCycleId,
-    leaderboard: currentCycle,
-    reason,
-  });
+  const tasks: Promise<void>[] = [];
+
+  if (result.inningsEnded) {
+    const info = result.inningsEnded;
+    try {
+      const { summary, facts, created } = await ensureTemplateSummary(matchId, info);
+      if (created) await bus.publish({ type: 'summary', matchId, summary });
+      if (ai.available) {
+        tasks.push(
+          upgradeSummaryWithAi({ bus, ai, logger }, matchId, info, facts)
+            .then(() => undefined)
+            .catch((error) => logger(`[summary] AI upgrade failed: ${errorMessage(error)}`)),
+        );
+      }
+    } catch (error) {
+      // The ball is already committed and broadcast; a summary failure must never break the feed.
+      logger(`[summary] template summary failed: ${errorMessage(error)}`);
+    }
+  }
+
+  if (ai.available) {
+    tasks.push(
+      upgradeBallCommentary({ bus, ai, logger }, result.ball)
+        .then(() => undefined)
+        .catch((error) => logger(`[commentary] AI upgrade failed: ${errorMessage(error)}`)),
+    );
+  }
+
+  const pending = Promise.allSettled(tasks).then(() => undefined);
+  return { pending };
 }
