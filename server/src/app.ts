@@ -3,6 +3,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { allowedWebOrigins } from './config/env';
 import { errorHandler, notFoundHandler } from './http/errors';
+import { authRouter } from './modules/auth/routes';
 
 export function createApp(): Express {
   const app = express();
@@ -30,6 +31,8 @@ export function createApp(): Express {
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
+
+  app.use('/api/auth', authRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
