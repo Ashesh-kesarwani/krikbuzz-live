@@ -41,7 +41,7 @@ export function ConnectionBanner({
       <button
         type="button"
         onClick={onRetry}
-        className="rounded-lg border border-neon-amber/30 bg-neon-amber/10 px-2.5 py-1 font-semibold text-neon-amber hover:bg-neon-amber/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-amber"
+        className="min-h-[44px] rounded-xl border border-neon-amber/30 bg-neon-amber/10 px-3 py-1 font-semibold text-neon-amber hover:bg-neon-amber/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-amber"
       >
         Retry now
       </button>

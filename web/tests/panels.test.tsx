@@ -284,7 +284,7 @@ describe('ChatPanel', () => {
 });
 
 describe('AskPanel', () => {
-  it('asks a public question, shows the grounded answer with source badge and proof balls', async () => {
+  it('asks a grounded question, shows the answer with source badge and proof balls', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(async () => jsonResponse(ASK_SCORE_RESPONSE));
     vi.stubGlobal('fetch', fetchMock);

@@ -158,10 +158,10 @@ export function PredictionPanel({
               </div>
 
               {existing ? (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-neon-lime/25 bg-neon-lime/[0.06] px-3.5 py-3">
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-neon-lime/30 bg-neon-lime/[0.08] px-3.5 py-3">
                   <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-neon-lime">Your locked pick</p>
-                    <p className="mt-0.5 font-display text-lg font-bold text-white">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-neon-lime">Your locked pick</p>
+                    <p className="mt-0.5 font-display text-xl font-bold text-white">
                       {BUCKET_LABELS[existing.bucket]}
                     </p>
                   </div>
@@ -185,14 +185,14 @@ export function PredictionPanel({
                             setError(null);
                           }}
                           title={BUCKET_POINTS[bucket]}
-                          className={`rounded-xl border px-2 py-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-pitch-900 disabled:cursor-not-allowed disabled:opacity-50 ${
+                          className={`min-h-[84px] rounded-2xl border px-2 py-3 text-center transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-pitch-900 disabled:cursor-not-allowed disabled:opacity-50 ${
                             active
-                              ? 'border-neon-cyan bg-neon-cyan/15 text-white shadow-[0_0_18px_rgba(34,230,255,0.18)]'
-                              : 'border-white/10 bg-white/[0.03] text-slate-200 hover:border-white/25 hover:bg-white/[0.06]'
+                              ? 'grad-bg border-transparent text-white shadow-[0_16px_32px_-16px_rgba(124,92,255,0.95)]'
+                              : 'border-white/10 bg-white/[0.03] text-slate-200 hover:border-neon-cyan/40 hover:bg-white/[0.06]'
                           }`}
                         >
-                          <span className="block font-display text-base font-bold">{BUCKET_LABELS[bucket]}</span>
-                          <span className="mt-0.5 block text-[10px] uppercase tracking-wider text-slate-400">
+                          <span className="block font-display text-base font-bold tracking-wide sm:text-lg">{BUCKET_LABELS[bucket]}</span>
+                          <span className={`mt-1 block text-[10px] font-semibold uppercase tracking-wider ${active ? 'text-white/85' : 'text-slate-400'}`}>
                             {BUCKET_HINTS[bucket]}
                           </span>
                         </button>
@@ -233,7 +233,7 @@ export function PredictionPanel({
                 </p>
               ) : null}
               {error ? (
-                <p role="alert" className="mt-2 rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-pink-200">
+                <p role="alert" className="mt-2 rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-neon-pink">
                   {error}
                 </p>
               ) : null}

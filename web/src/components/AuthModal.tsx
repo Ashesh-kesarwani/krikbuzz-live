@@ -30,8 +30,14 @@ export function AuthModal({ initialMode = 'login', onClose, onSuccess }: AuthMod
   const [error, setError] = useState<string | null>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
 
+  // Only move focus on mount or when the fan explicitly switches between login/sign up.
+  // Keeping this separate from the Escape listener is important: parent re-renders (live
+  // ball updates) must never steal focus from the password field while the fan is typing.
   useEffect(() => {
     firstFieldRef.current?.focus();
+  }, [mode]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
@@ -88,7 +94,7 @@ export function AuthModal({ initialMode = 'login', onClose, onSuccess }: AuthMod
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-pitch-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#070a1a]/70 p-4 py-8 backdrop-blur-md"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -103,7 +109,7 @@ export function AuthModal({ initialMode = 'login', onClose, onSuccess }: AuthMod
           type="button"
           onClick={onClose}
           aria-label="Close sign in dialog"
-          className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan"
+          className="absolute right-3 top-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan"
         >
           <IconClose className="h-4 w-4" />
         </button>
@@ -127,7 +133,7 @@ export function AuthModal({ initialMode = 'login', onClose, onSuccess }: AuthMod
               type="button"
               aria-pressed={mode === value}
               onClick={() => switchMode(value)}
-              className={`rounded-lg px-3 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan ${
+              className={`min-h-[44px] rounded-xl px-3 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan ${
                 mode === value ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -192,7 +198,7 @@ export function AuthModal({ initialMode = 'login', onClose, onSuccess }: AuthMod
             />
           </div>
           {error ? (
-            <p role="alert" className="rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-pink-200">
+            <p role="alert" className="rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-neon-pink">
               {error}
             </p>
           ) : null}

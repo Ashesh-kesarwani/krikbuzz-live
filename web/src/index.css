@@ -2,8 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------ themes */
 :root {
+  color-scheme: light;
+
+  --bg: 246 244 255;
+  --bg-elev: 255 255 255;
+  --surface: 255 255 255;
+  --surface-2: 241 238 255;
+
+  --c-ink: 18 20 42;
+  --c-body: 42 47 78;
+  --c-body-soft: 66 72 104;
+  --c-muted: 80 86 118;
+  --c-muted-soft: 96 102 134;
+  --c-faint: 104 110 140;
+
+  --c-violet: 104 72 255;
+  --c-orange: 234 98 28;
+  --c-amber: 180 106 4;
+  --c-rose: 208 38 88;
+
+  --glow-one: 124 92 255;
+  --glow-two: 255 132 72;
+  --glow-alpha-one: 0.2;
+  --glow-alpha-two: 0.16;
+
+  --card-border: 18 20 42;
+  --card-border-alpha: 0.09;
+  --card-fill-a: 1;
+  --card-fill-b: 0.72;
+  --card-shadow: 90 68 165;
+  --card-shadow-alpha: 0.16;
+  --card-inset: 255 255 255;
+  --card-inset-alpha: 0.55;
+
+  --grad: linear-gradient(135deg, #6848ff 0%, #9d4edd 48%, #ea621c 100%);
+}
+
+html.dark {
   color-scheme: dark;
+
+  --bg: 7 10 26;
+  --bg-elev: 10 14 34;
+  --surface: 15 20 44;
+  --surface-2: 21 27 58;
+
+  --c-ink: 247 248 255;
+  --c-body: 226 231 246;
+  --c-body-soft: 202 210 230;
+  --c-muted: 158 168 196;
+  --c-muted-soft: 140 151 182;
+  --c-faint: 132 143 174;
+
+  --c-violet: 146 120 255;
+  --c-orange: 255 148 84;
+  --c-amber: 251 191 36;
+  --c-rose: 251 118 140;
+
+  --glow-one: 124 92 255;
+  --glow-two: 255 122 54;
+  --glow-alpha-one: 0.24;
+  --glow-alpha-two: 0.12;
+
+  --card-border: 255 255 255;
+  --card-border-alpha: 0.1;
+  --card-fill-a: 1;
+  --card-fill-b: 0.45;
+  --card-shadow: 0 0 0;
+  --card-shadow-alpha: 0.45;
+  --card-inset: 255 255 255;
+  --card-inset-alpha: 0.08;
 }
 
 html,
@@ -14,23 +83,42 @@ body,
 
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
 }
 
 body {
-  background:
-    radial-gradient(1100px 520px at 50% -10%, rgba(34, 230, 255, 0.14), transparent 60%),
-    radial-gradient(900px 500px at 100% 100%, rgba(182, 255, 59, 0.06), transparent 60%),
-    #050914;
+  min-height: 100dvh;
+  color: rgb(var(--c-body));
+  background-color: rgb(var(--bg));
+  background-image:
+    radial-gradient(900px 520px at 12% -8%, rgb(var(--glow-one) / var(--glow-alpha-one)), transparent 62%),
+    radial-gradient(820px 520px at 100% 108%, rgb(var(--glow-two) / var(--glow-alpha-two)), transparent 62%),
+    linear-gradient(180deg, rgb(var(--bg)), rgb(var(--bg)));
+  background-attachment: fixed;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 ::selection {
-  background: rgba(34, 230, 255, 0.3);
-  color: #fff;
+  background: rgb(var(--c-violet) / 0.28);
+  color: rgb(var(--c-ink));
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-white/10 bg-pitch-900/75 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.9)] backdrop-blur-md;
+    border-radius: 1.5rem;
+    border: 1px solid rgb(var(--card-border) / var(--card-border-alpha));
+    background-color: rgb(var(--surface) / 0.72);
+    box-shadow:
+      0 22px 55px -32px rgb(var(--card-shadow) / var(--card-shadow-alpha)),
+      inset 0 1px 0 rgb(var(--card-inset) / var(--card-inset-alpha));
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  }
+
+  html.dark .card {
+    background-color: transparent;
+    background-image: linear-gradient(155deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.028));
   }
 
   .card-pad {
@@ -38,51 +126,150 @@ body {
   }
 
   .section-title {
-    @apply font-display text-xs font-bold uppercase tracking-[0.18em] text-slate-300;
+    @apply font-display text-sm font-semibold uppercase tracking-[0.12em] text-white;
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-pitch-950 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan focus-visible:ring-offset-2 focus-visible:ring-offset-pitch-900 disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
   }
 
   .btn-primary {
-    @apply bg-gradient-to-r from-neon-cyan to-neon-lime text-pitch-950 shadow-[0_8px_24px_-10px_rgba(34,230,255,0.7)] hover:brightness-110;
+    color: #fff;
+    background-image: var(--grad);
+    box-shadow: 0 14px 32px -14px rgb(var(--c-violet) / 0.75);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
   }
 
   .btn-ghost {
-    @apply border border-white/10 bg-white/5 text-slate-100 hover:bg-white/10;
+    border: 1px solid rgb(var(--card-border) / 0.12);
+    background-color: rgb(var(--card-border) / 0.045);
+    color: rgb(var(--c-ink));
   }
 
-  .btn-ghost:disabled {
-    @apply opacity-50;
+  .btn-ghost:hover:not(:disabled) {
+    background-color: rgb(var(--card-border) / 0.09);
   }
 
   .input {
-    @apply w-full rounded-xl border border-white/10 bg-pitch-950/70 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-neon-cyan/60 focus:outline-none focus:ring-2 focus:ring-neon-cyan/20 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply w-full rounded-2xl px-3.5 py-2.5 text-base text-white placeholder:text-slate-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60;
+    min-height: 44px;
+    border: 1px solid rgb(var(--card-border) / 0.13);
+    background-color: rgb(var(--card-border) / 0.04);
+  }
+
+  .input:focus {
+    border-color: rgb(var(--c-violet) / 0.65);
+    box-shadow: 0 0 0 3px rgb(var(--c-violet) / 0.18);
   }
 
   .badge {
     @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider;
   }
+
+  .grad-text {
+    background-image: var(--grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .grad-bg {
+    background-image: var(--grad);
+  }
+
+  .glass-soft {
+    border: 1px solid rgb(var(--card-border) / 0.09);
+    background-color: rgb(var(--card-border) / 0.035);
+  }
 }
 
-/* Slim, dark scrollbars for the feed panels (WebKit + Firefox). */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+/* ------------------------------------------------------------------ layout */
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.safe-top {
+  padding-top: env(safe-area-inset-top);
 }
 
-*::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
-  border-radius: 9999px;
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Respect users who ask the OS for reduced motion. Individual components also check this. */
+.bottom-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+/* While a mobile keyboard is up, tuck the bottom nav away so chat/ask inputs stay visible. */
+@media (max-width: 1023px) {
+  body.chat-typing .bottom-nav {
+    transform: translateY(120%);
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.chat-dock {
+  scroll-margin-bottom: calc(7rem + env(safe-area-inset-bottom));
+}
+
+/* ------------------------------------------------------------------ motion */
+@keyframes moment-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes moment-ring {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.moment-six,
+.moment-four {
+  animation: moment-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.moment-wicket {
+  animation: moment-pop 0.45s ease-out;
+}
+
+.moment-ring {
+  animation: moment-ring 0.7s ease-out forwards;
+}
+
+.rise-in {
+  animation: rise-in 0.28s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -92,4 +279,44 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Keyboard focus is always visible on glass surfaces. */
+:focus-visible {
+  outline: 2px solid rgb(var(--c-violet));
+  outline-offset: 2px;
+}
+
+/* Comfortable touch targets on phones/tablets. */
+@media (pointer: coarse) {
+  button,
+  [role='button'],
+  a,
+  select,
+  textarea,
+  input {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .input {
+    font-size: 16px; /* prevents iOS Safari from zooming the page on focus */
+  }
+}
+
+/* Slim themed scrollbars for feed panels. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--c-muted-soft) / 0.35) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-muted-soft) / 0.35);
+  border-radius: 9999px;
 }

@@ -37,7 +37,7 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
   token?: string | null;
   signal?: AbortSignal;
@@ -145,6 +145,20 @@ export interface PredictionResponse {
   prediction: Prediction;
 }
 
+export interface PushKeyResponse {
+  enabled: boolean;
+  publicKey: string | null;
+}
+
+export interface PushSubscribeResponse {
+  subscribed: boolean;
+  endpoint?: string;
+}
+
+export interface PushUnsubscribeResponse {
+  unsubscribed: boolean;
+}
+
 export const api = {
   signup(input: { email: string; password: string; name: string }): Promise<AuthResponseBody> {
     return request<AuthResponseBody>('/api/auth/signup', { method: 'POST', body: input });
@@ -199,6 +213,26 @@ export const api = {
     return request<AskResponse>(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
       method: 'POST',
       body: { question },
+    });
+  },
+  getPushKey(): Promise<PushKeyResponse> {
+    return request<PushKeyResponse>('/api/push/key');
+  },
+  subscribePush(
+    subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
+    token: string,
+  ): Promise<PushSubscribeResponse> {
+    return request<PushSubscribeResponse>('/api/push/subscribe', {
+      method: 'POST',
+      token,
+      body: { subscription },
+    });
+  },
+  unsubscribePush(endpoint: string, token: string): Promise<PushUnsubscribeResponse> {
+    return request<PushUnsubscribeResponse>('/api/push/subscribe', {
+      method: 'DELETE',
+      token,
+      body: { endpoint },
     });
   },
 };

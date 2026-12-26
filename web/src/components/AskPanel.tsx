@@ -24,7 +24,9 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<AskResponse | null>(null);
+  const [askedQuestion, setAskedQuestion] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const voiceRef = useRef<VoiceSession | null>(null);
   const loadingRef = useRef(false);
   const voiceAvailable = speechRecognitionAvailable();
@@ -61,8 +63,10 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
     try {
       const result = await api.ask(matchId, submitted);
       setResponse(result);
+      setAskedQuestion(submitted);
     } catch (err) {
       setResponse(null);
+      setAskedQuestion(null);
       if (err instanceof ApiError) {
         if (err.status === 429) {
           const wait = Math.max(1, Math.ceil(err.retryAfterSeconds ?? 30));
@@ -128,8 +132,10 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
         <div className="flex items-center gap-2">
           <input
             id="ask-question"
+            ref={inputRef}
             type="text"
             value={question}
+            enterKeyHint="send"
             maxLength={ASK_MAX_LENGTH}
             disabled={offline}
             onChange={(event) => {
@@ -139,6 +145,13 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
             placeholder={offline ? 'Offline — Ask will work after reconnect' : 'Ask about runs, overs, players, wickets…'}
             autoComplete="off"
             className="input flex-1"
+            onFocus={() => {
+              document.body.classList.add('chat-typing');
+              window.setTimeout(() => {
+                inputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              }, 120);
+            }}
+            onBlur={() => document.body.classList.remove('chat-typing')}
           />
           {voiceAvailable ? (
             <button
@@ -161,6 +174,7 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
             type="submit"
             disabled={choicesDisabled || !question.trim()}
             data-testid="ask-submit"
+            aria-label={loading ? 'Checking answer' : 'Ask'}
             className="btn btn-primary shrink-0 px-3.5"
           >
             {loading ? <Spinner /> : <IconQuestion className="h-4 w-4" />}
@@ -169,7 +183,7 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <p className="text-[10px] text-slate-500" aria-live="polite">
-            {listening ? 'Listening… speak your question now.' : offline ? 'Ask is unavailable while offline.' : 'Public — no sign-in needed.'}
+            {listening ? 'Listening… speak your question now.' : offline ? 'Ask is unavailable while offline.' : 'Signed-in fans only · answers stay grounded in live data.'}
           </p>
           <span className="text-[10px] text-slate-500">
             {question.length}/{ASK_MAX_LENGTH}
@@ -187,7 +201,7 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
               setQuestion(suggestion);
               void submitQuestion(suggestion);
             }}
-            className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-neon-cyan/40 hover:text-neon-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] text-slate-300 transition hover:border-neon-cyan/40 hover:text-neon-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan disabled:cursor-not-allowed disabled:opacity-50"
           >
             {suggestion}
           </button>
@@ -203,14 +217,20 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
       {error ? (
         <p
           role="alert"
-          className="mt-3 rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-pink-200"
+          className="mt-3 rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-neon-pink"
         >
           {error}
         </p>
       ) : null}
 
-      {response ? (
-        <div aria-live="polite" className="mt-3 rounded-xl border border-white/10 bg-pitch-950/60 p-3.5">
+      {response && askedQuestion ? (
+        <div className="mt-4 space-y-2.5">
+          <div className="flex justify-end">
+            <p className="grad-bg max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm font-medium text-white shadow-[0_12px_28px_-16px_rgba(124,92,255,0.9)]">
+              {askedQuestion}
+            </p>
+          </div>
+          <div aria-live="polite" className="mr-auto max-w-[95%] rounded-2xl rounded-tl-md border border-white/[0.08] bg-pitch-950/55 p-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`badge ${
@@ -258,6 +278,7 @@ export function AskPanel({ matchId = DEMO_MATCH_ID, offline }: AskPanelProps) {
               </ul>
             </div>
           ) : null}
+          </div>
         </div>
       ) : null}
     </SectionCard>

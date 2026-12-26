@@ -1,6 +1,7 @@
 import type { PublicUser } from '@krikbuzz/shared';
 import type { ConnectionStatus } from '../lib/liveState';
-import { IconBell } from './icons';
+import type { ResolvedTheme } from '../lib/theme';
+import { IconBell, IconMoon, IconSun } from './icons';
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   live: 'Live',
@@ -10,7 +11,7 @@ const STATUS_LABEL: Record<ConnectionStatus, string> = {
 };
 
 const STATUS_DOT: Record<ConnectionStatus, string> = {
-  live: 'bg-neon-lime shadow-[0_0_8px_rgba(182,255,59,0.9)]',
+  live: 'bg-neon-lime shadow-[0_0_8px_rgba(255,138,61,0.9)]',
   connecting: 'bg-neon-cyan animate-pulse',
   reconnecting: 'bg-neon-amber animate-pulse',
   offline: 'bg-slate-500',
@@ -21,6 +22,8 @@ export interface HeaderProps {
   status: ConnectionStatus;
   notifySupported: boolean;
   notifyEnabled: boolean;
+  theme: ResolvedTheme;
+  onToggleTheme: () => void;
   onToggleNotifications: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -31,30 +34,32 @@ export function Header({
   status,
   notifySupported,
   notifyEnabled,
+  theme,
+  onToggleTheme,
   onToggleNotifications,
   onSignIn,
   onSignOut,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-white/5 bg-pitch-950/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-        <div className="flex items-center gap-2.5">
+    <header className="safe-top sticky top-0 z-30 border-b border-white/[0.06] bg-pitch-950/70 backdrop-blur-2xl">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 lg:px-8">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-neon-cyan via-sky-400 to-neon-lime font-display text-lg font-extrabold text-pitch-950 shadow-[0_0_20px_rgba(34,230,255,0.3)]"
+            className="grad-bg flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl font-display text-lg font-bold text-white shadow-[0_10px_26px_-10px_rgba(124,92,255,0.85)]"
             aria-hidden="true"
           >
             K
           </span>
-          <div className="leading-tight">
-            <p className="font-display text-base font-bold tracking-tight text-white">
-              Krikbuzz <span className="text-neon-cyan">Live</span>
+          <div className="min-w-0 leading-tight">
+            <p className="truncate font-display text-lg font-semibold tracking-wide text-white">
+              Krikbuzz <span className="grad-text">Live</span>
             </p>
-            <p className="hidden text-[10px] uppercase tracking-[0.18em] text-slate-500 sm:block">
+            <p className="hidden text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500 sm:block">
               T20 match centre
             </p>
           </div>
           <span
-            className="ml-1 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-300"
+            className="ml-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-300"
             role="status"
             aria-live="polite"
           >
@@ -64,7 +69,17 @@ export function Header({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan"
+          >
+            {theme === 'dark' ? <IconSun className="h-[18px] w-[18px]" /> : <IconMoon className="h-[18px] w-[18px]" />}
+          </button>
+
           {notifySupported ? (
             <button
               type="button"
@@ -72,19 +87,19 @@ export function Header({
               aria-pressed={notifyEnabled}
               aria-label={notifyEnabled ? 'Turn off wicket notifications' : 'Turn on wicket notifications'}
               title={notifyEnabled ? 'Wicket notifications on' : 'Notify me when a wicket falls'}
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan ${
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan ${
                 notifyEnabled
                   ? 'border-neon-lime/40 bg-neon-lime/10 text-neon-lime'
                   : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
               }`}
             >
-              <IconBell className="h-4 w-4" />
+              <IconBell className="h-[18px] w-[18px]" />
             </button>
           ) : null}
 
           {user ? (
-            <div className="flex items-center gap-2">
-              <span className="hidden max-w-[9rem] truncate text-xs font-medium text-slate-200 sm:inline">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="hidden max-w-[9rem] truncate text-xs font-medium text-slate-200 md:inline">
                 {user.name}
                 {user.role === 'admin' ? (
                   <span className="ml-1 rounded bg-neon-pink/15 px-1 py-0.5 text-[9px] font-bold uppercase text-neon-pink">
@@ -93,17 +108,17 @@ export function Header({
                 ) : null}
               </span>
               <span
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-xs font-bold text-neon-cyan sm:hidden"
+                className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-xs font-bold text-neon-cyan md:hidden"
                 aria-hidden="true"
               >
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
-              <button type="button" onClick={onSignOut} className="btn btn-ghost px-3 py-2 text-xs">
+              <button type="button" onClick={onSignOut} className="btn btn-ghost px-3 text-xs">
                 Sign out
               </button>
             </div>
           ) : (
-            <button type="button" onClick={onSignIn} className="btn btn-primary px-4 py-2 text-xs">
+            <button type="button" onClick={onSignIn} className="btn btn-primary px-4 text-xs">
               Sign in
             </button>
           )}

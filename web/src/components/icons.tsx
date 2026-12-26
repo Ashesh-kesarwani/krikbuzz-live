@@ -121,3 +121,46 @@ export function IconClose(props: IconProps) {
     </Base>
   );
 }
+
+export function IconHome(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M3 10.5 12 3l9 7.5M5 9.5V21h14V9.5M9.5 21v-6h5v6" />
+    </Base>
+  );
+}
+
+export function IconChart(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M4 20V4M4 20h16M8 16l3.2-5 3 2.6L19 7" />
+      <circle cx="19" cy="7" r="1.3" fill="currentColor" />
+    </Base>
+  );
+}
+
+export function IconSun(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2.2M12 19.8V22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2 12h2.2M19.8 12H22M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
+    </Base>
+  );
+}
+
+export function IconMoon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" />
+    </Base>
+  );
+}
+
+export function IconArrowRight(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </Base>
+  );
+}
+

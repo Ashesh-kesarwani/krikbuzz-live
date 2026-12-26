@@ -32,6 +32,7 @@ export function ChatPanel({
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const cooldownLeft = cooldownUntil ? Math.max(0, Math.ceil((cooldownUntil - nowTick) / 1000)) : 0;
 
@@ -52,6 +53,26 @@ export function ChatPanel({
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [messages.length]);
+
+  // Keep the composer visible on phones: tuck the bottom nav away while typing and
+  // re-centre the input whenever the on-screen keyboard changes the visual viewport.
+  useEffect(() => {
+    const body = document.body;
+    const viewport = window.visualViewport;
+    const revealInput = (): void => {
+      window.setTimeout(() => {
+        inputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 120);
+    };
+    const onViewportResize = (): void => {
+      if (document.activeElement === inputRef.current) revealInput();
+    };
+    viewport?.addEventListener('resize', onViewportResize);
+    return () => {
+      viewport?.removeEventListener('resize', onViewportResize);
+      body.classList.remove('chat-typing');
+    };
+  }, []);
 
   async function send(): Promise<void> {
     if (!token || !user) {
@@ -126,15 +147,17 @@ export function ChatPanel({
           role="log"
           aria-live="polite"
           aria-label="Chat messages"
-          className="max-h-64 space-y-2 overflow-y-auto pr-1"
+          className="max-h-[46dvh] space-y-2 overflow-y-auto pr-1 sm:max-h-72"
         >
           {messages.map((message) => {
             const mine = Boolean(user && message.userId === user.id);
             return (
               <li
                 key={message.id}
-                className={`rounded-xl border px-3 py-2 ${
-                  mine ? 'border-neon-cyan/25 bg-neon-cyan/[0.06]' : 'border-white/5 bg-white/[0.02]'
+                className={`max-w-[88%] rounded-2xl border px-3.5 py-2.5 ${
+                  mine
+                    ? 'ml-auto rounded-br-md border-neon-cyan/30 bg-neon-cyan/[0.12]'
+                    : 'mr-auto rounded-bl-md border-white/[0.07] bg-white/[0.035]'
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-2">
@@ -151,14 +174,17 @@ export function ChatPanel({
         </ul>
       )}
 
-      <form className="mt-3" onSubmit={handleSubmit}>
+      <form className="chat-dock mt-3 rounded-2xl border border-white/[0.06] bg-pitch-900/85 p-2.5 backdrop-blur-xl" onSubmit={handleSubmit}>
         <label htmlFor="chat-message" className="sr-only">
           Chat message
         </label>
         <div className="flex items-center gap-2">
           <input
             id="chat-message"
+            ref={inputRef}
             type="text"
+            enterKeyHint="send"
+            autoCapitalize="sentences"
             value={text}
             maxLength={CHAT_MAX_LENGTH}
             disabled={offline}
@@ -166,6 +192,13 @@ export function ChatPanel({
               setText(event.target.value);
               if (error) setError(null);
             }}
+            onFocus={() => {
+              document.body.classList.add('chat-typing');
+              window.setTimeout(() => {
+                inputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              }, 120);
+            }}
+            onBlur={() => document.body.classList.remove('chat-typing')}
             placeholder={
               offline
                 ? "Offline — chat resumes after reconnect"
@@ -202,7 +235,7 @@ export function ChatPanel({
         {error ? (
           <p
             role="alert"
-            className="mt-2 rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-pink-200"
+            className="mt-2 rounded-lg border border-neon-pink/30 bg-neon-pink/10 px-3 py-2 text-xs text-neon-pink"
           >
             {error}
           </p>

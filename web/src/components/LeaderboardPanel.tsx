@@ -20,8 +20,8 @@ function rankClass(rank: number): string {
 function Row({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean }) {
   return (
     <li
-      className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${
-        isMe ? 'border-neon-cyan/35 bg-neon-cyan/[0.07]' : 'border-white/5 bg-white/[0.02]'
+      className={`flex items-center gap-3 rounded-2xl border px-3 py-2.5 ${
+        isMe ? 'border-neon-cyan/40 bg-neon-cyan/[0.09]' : 'border-white/[0.06] bg-white/[0.025]'
       }`}
     >
       <span
@@ -62,7 +62,7 @@ export function LeaderboardPanel({ all, cycle, currentUserId }: LeaderboardPanel
       icon={<IconTrophy className="h-4 w-4 text-neon-amber" />}
       action={
         <div
-          className="inline-flex rounded-lg border border-white/10 bg-pitch-950/60 p-0.5 text-[11px]"
+          className="inline-flex rounded-2xl border border-white/10 bg-pitch-950/50 p-1 text-[11px]"
           role="group"
           aria-label="Leaderboard scope"
         >
@@ -77,8 +77,8 @@ export function LeaderboardPanel({ all, cycle, currentUserId }: LeaderboardPanel
               type="button"
               aria-pressed={tab === value}
               onClick={() => setTab(value)}
-              className={`rounded-md px-2.5 py-1 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan ${
-                tab === value ? 'bg-neon-cyan/15 text-neon-cyan' : 'text-slate-400 hover:text-slate-200'
+              className={`min-h-[44px] rounded-xl px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan ${
+                tab === value ? 'grad-bg text-white shadow-[0_8px_20px_-10px_rgba(124,92,255,0.9)]' : 'text-slate-400 hover:text-white'
               }`}
             >
               {label}
