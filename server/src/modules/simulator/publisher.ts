@@ -2,12 +2,15 @@ import type { EventBus } from '../../realtime/bus';
 import { getDefaultAiClient, type AiClient } from '../ai/provider';
 import { upgradeBallCommentary } from '../commentary/service';
 import { getLeaderboard } from '../predictions/service';
+import { getDefaultPushService, type PushNotifier } from '../push/service';
 import { ensureTemplateSummary, upgradeSummaryWithAi } from '../summaries/service';
 import type { ProduceBallResult } from './engine';
 
 export interface PublishOptions {
   /** AI client for optional background upgrades. Defaults to the env-configured client. */
   ai?: AiClient;
+  /** Web Push notifier. Defaults to the env-configured VAPID service (no-op without keys). */
+  push?: PushNotifier | null;
   logger?: (message: string) => void;
 }
 
@@ -29,7 +32,7 @@ function errorMessage(error: unknown): string {
  *   2. `predictions_settled` and refreshed `leaderboard` events when an over settled picks,
  *   3. `summary` (template, stored immediately) when the delivery ended an innings,
  *   4. in the background, never blocking the feed: AI commentary upgrade -> `commentary`,
- *      and an AI innings-summary upgrade -> `summary`.
+ *      an AI innings-summary upgrade -> `summary`, and a Web Push notification when a wicket falls.
  */
 export async function publishBallResult(
   bus: EventBus,
@@ -37,6 +40,7 @@ export async function publishBallResult(
   options: PublishOptions = {},
 ): Promise<PublishOutcome> {
   const ai = options.ai ?? getDefaultAiClient();
+  const push = options.push === undefined ? getDefaultPushService() : options.push;
   const logger = options.logger ?? ((message: string) => console.warn(message));
   const matchId = result.state.matchId;
 
@@ -118,6 +122,15 @@ export async function publishBallResult(
       upgradeBallCommentary({ bus, ai, logger }, result.ball)
         .then(() => undefined)
         .catch((error) => logger(`[commentary] AI upgrade failed: ${errorMessage(error)}`)),
+    );
+  }
+
+  if (push && push.enabled && result.ball.wicket) {
+    tasks.push(
+      push
+        .notifyWicket({ matchId, ball: result.ball, state: result.state })
+        .then(() => undefined)
+        .catch((error) => logger(`[push] wicket notification failed: ${errorMessage(error)}`)),
     );
   }
 

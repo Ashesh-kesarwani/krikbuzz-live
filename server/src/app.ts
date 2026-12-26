@@ -10,6 +10,8 @@ import { createChatRouter } from './modules/chat/routes';
 import type { ModerationService } from './modules/chat/moderation';
 import { createMatchesRouter } from './modules/matches/routes';
 import { createPredictionsRouter } from './modules/predictions/routes';
+import { createPushRouter } from './modules/push/routes';
+import type { PushNotifier } from './modules/push/service';
 import { getFallbackBus, type EventBus } from './realtime/bus';
 
 export interface AppDependencies {
@@ -17,6 +19,8 @@ export interface AppDependencies {
   moderation?: ModerationService;
   /** AI client used for Ask (classifier + phrasing) and admin /simulate upgrades. Defaults to env config. */
   ai?: AiClient;
+  /** Web Push notifier (tests). Defaults to env VAPID config; disabled without keys. */
+  push?: PushNotifier;
   /** Override the public Ask per-IP rate limit (tests). */
   askRateLimit?: { max: number; windowMs: number };
   askLogger?: (message: string) => void;
@@ -52,7 +56,7 @@ export function createApp(deps: AppDependencies = {}): Express {
   });
 
   app.use('/api/auth', authRouter);
-  app.use('/api/matches', createMatchesRouter(bus, deps.ai));
+  app.use('/api/matches', createMatchesRouter(bus, deps.ai, deps.push));
   app.use('/api/matches', createPredictionsRouter());
   app.use('/api/matches', createChatRouter({ bus, moderation: deps.moderation }));
   app.use(
@@ -64,6 +68,7 @@ export function createApp(deps: AppDependencies = {}): Express {
       now: deps.now,
     }),
   );
+  app.use('/api/push', createPushRouter({ push: deps.push }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
