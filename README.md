@@ -362,3 +362,6 @@ No separate requirements/specification file exists in the repository or workspac
 - **Simulator is single-writer by design:** one Postgres advisory lock elects one simulator leader; failover is tested locally, and cross-instance fan-out relies on Redis or the Postgres outbox.
 - **Auth basics only:** no password reset, email verification, refresh tokens, or account management screens.
 - **Voice Ask** relies on the browser Web Speech API and is not available in every browser.
+
+
+Live link: https://krikbuzz-live-vuid.onrender.com/
