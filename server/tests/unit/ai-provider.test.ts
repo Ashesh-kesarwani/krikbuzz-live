@@ -143,6 +143,181 @@ describe('Gemini provider (plain fetch)', () => {
   });
 });
 
+describe('auto provider fallback chain (Groq -> Gemini)', () => {
+  const isGroq = (url: string) => url.includes('api.groq.com');
+  const groqRequest = { system: 's', user: 'u' };
+
+  it('falls back to Gemini when Groq errors, and never calls Gemini when Groq succeeds', async () => {
+    const { calls, fetchImpl } = recordingFetch(async (url) => {
+      if (isGroq(url)) return jsonResponse({ error: { message: 'rate limited' } }, 429);
+      return geminiOk('from gemini');
+    });
+    const client = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      fetchImpl,
+      logger: () => undefined,
+    });
+    expect(client.kind).toBe('groq');
+    expect(await client.complete(groqRequest)).toBe('from gemini');
+    expect(calls).toHaveLength(2);
+    expect(isGroq(calls[0]!.url)).toBe(true);
+    expect(calls[1]!.url).toContain('generativelanguage.googleapis.com');
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe('Bearer gq');
+    expect((calls[1]!.init.headers as Record<string, string>)['x-goog-api-key']).toBe('gm');
+
+    const healthy = recordingFetch(async () => groqOk('from groq'));
+    const healthyClient = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      fetchImpl: healthy.fetchImpl,
+    });
+    expect(await healthyClient.complete(groqRequest)).toBe('from groq');
+    expect(healthy.calls).toHaveLength(1);
+  });
+
+  it('falls back to Gemini after a thrown network error and surfaces the last error when both fail', async () => {
+    const groqDown = recordingFetch(async (url) => {
+      if (isGroq(url)) throw new Error('socket hang up');
+      return geminiOk('gemini after network error');
+    });
+    const client = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      fetchImpl: groqDown.fetchImpl,
+      logger: () => undefined,
+    });
+    expect(await client.complete(groqRequest)).toBe('gemini after network error');
+    expect(groqDown.calls).toHaveLength(2);
+
+    const bothDown = recordingFetch(async (url) =>
+      isGroq(url) ? jsonResponse({}, 500) : jsonResponse({}, 503),
+    );
+    const failing = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      fetchImpl: bothDown.fetchImpl,
+      logger: () => undefined,
+    });
+    await expect(failing.complete(groqRequest)).rejects.toThrow(/Gemini API returned 503/);
+    expect(bothDown.calls).toHaveLength(2);
+  });
+
+  it('does not use Gemini when the provider is pinned to Groq', async () => {
+    const { calls, fetchImpl } = recordingFetch(async () => jsonResponse({}, 500));
+    const client = createAiClient({
+      provider: 'groq',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      fetchImpl,
+      logger: () => undefined,
+    });
+    await expect(client.complete(groqRequest)).rejects.toThrow(/Groq API returned 500/);
+    expect(calls).toHaveLength(1);
+    expect(isGroq(calls[0]!.url)).toBe(true);
+  });
+
+  it('keeps per-provider circuit breakers independent: an open Groq circuit is skipped while Gemini serves', async () => {
+    let now = 0;
+    let groqHealthy = false;
+    const { calls, fetchImpl } = recordingFetch(async (url) => {
+      if (isGroq(url)) return groqHealthy ? groqOk('groq recovered') : jsonResponse({}, 500);
+      return geminiOk('gemini ok');
+    });
+    const client = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      failureThreshold: 2,
+      cooldownMs: 1000,
+      timeoutMs: 500,
+      now: () => now,
+      fetchImpl,
+      logger: () => undefined,
+    });
+
+    for (let i = 0; i < 5; i += 1) {
+      expect(await client.complete(groqRequest)).toBe('gemini ok');
+    }
+    // Groq is tried only until its own breaker opens; Gemini serves every request.
+    expect(calls.filter((call) => isGroq(call.url))).toHaveLength(2);
+    expect(calls.filter((call) => !isGroq(call.url))).toHaveLength(5);
+
+    // After the cooldown Groq gets a half-open probe; when it recovers Gemini is not called.
+    now += 1000;
+    groqHealthy = true;
+    expect(await client.complete(groqRequest)).toBe('groq recovered');
+    expect(calls.filter((call) => isGroq(call.url))).toHaveLength(3);
+    expect(calls.filter((call) => !isGroq(call.url))).toHaveLength(5);
+    expect(await client.complete(groqRequest)).toBe('groq recovered');
+    expect(calls.filter((call) => isGroq(call.url))).toHaveLength(4);
+  });
+
+  it('throws AiCircuitOpenError only when every provider circuit is open, then recovers on cooldown', async () => {
+    let now = 0;
+    let groqHealthy = false;
+    const { calls, fetchImpl } = recordingFetch(async (url) => {
+      if (isGroq(url)) return groqHealthy ? groqOk('groq back') : jsonResponse({}, 500);
+      return jsonResponse({}, 503);
+    });
+    const client = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      failureThreshold: 2,
+      cooldownMs: 1000,
+      timeoutMs: 500,
+      now: () => now,
+      fetchImpl,
+      logger: () => undefined,
+    });
+
+    await expect(client.complete(groqRequest)).rejects.toThrow(/Gemini API returned 503/);
+    await expect(client.complete(groqRequest)).rejects.toThrow(/Gemini API returned 503/);
+    expect(calls).toHaveLength(4);
+
+    // Both breakers are open now: fail fast without touching fetch.
+    await expect(client.complete(groqRequest)).rejects.toBeInstanceOf(AiCircuitOpenError);
+    expect(calls).toHaveLength(4);
+
+    now += 1000;
+    groqHealthy = true;
+    expect(await client.complete(groqRequest)).toBe('groq back');
+    expect(calls).toHaveLength(5); // Groq probe succeeded; Gemini stayed skipped
+    expect(await client.complete(groqRequest)).toBe('groq back');
+    expect(calls).toHaveLength(6);
+  });
+
+  it('caps total time across the fallback chain with the request timeout budget', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      if (isGroq(url)) return jsonResponse({}, 500);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    }) as typeof fetch;
+    const client = createAiClient({
+      provider: 'auto',
+      groqApiKey: 'gq',
+      geminiApiKey: 'gm',
+      timeoutMs: 500,
+      fetchImpl,
+      logger: () => undefined,
+    });
+
+    await expect(client.complete({ ...groqRequest, timeoutMs: 40 })).rejects.toThrow(/timed out after 40 ms/);
+    expect(calls).toHaveLength(2);
+    expect(isGroq(calls[0]!)).toBe(true);
+    expect(calls[1]).toContain('generativelanguage.googleapis.com');
+  });
+});
+
 describe('AI timeout and circuit breaker', () => {
   it('aborts a slow request after timeoutMs and reports a timeout error', async () => {
     const fetchImpl = ((_input: string | URL | Request, init?: RequestInit) =>

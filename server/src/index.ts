@@ -11,9 +11,9 @@ async function main(): Promise<void> {
   const bus = createEventBus({ redisUrl: env.REDIS_URL, channel: env.REDIS_CHANNEL });
   await bus.start();
 
-  const app = createApp({ bus });
-  const server = createServer(app);
   const hub = new RealtimeHub({ bus, intervalMs: env.DEMO_BALL_INTERVAL_MS });
+  const app = createApp({ bus, viewers: () => hub.connectedFans });
+  const server = createServer(app);
   hub.attach(server);
 
   // Make sure the demo match has a runtime (idempotent; never resets seq). The match/users
@@ -26,7 +26,11 @@ async function main(): Promise<void> {
     );
   }
 
-  const simulator = new Simulator({ bus, intervalMs: env.DEMO_BALL_INTERVAL_MS });
+  const simulator = new Simulator({
+    bus,
+    intervalMs: env.DEMO_BALL_INTERVAL_MS,
+    viewers: () => hub?.connectedFans ?? 0,
+  });
   await simulator.start();
 
   server.listen(env.PORT, '0.0.0.0', () => {

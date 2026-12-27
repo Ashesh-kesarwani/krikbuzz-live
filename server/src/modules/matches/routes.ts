@@ -24,7 +24,12 @@ function parseSince(value: unknown): number {
   return numeric;
 }
 
-export function createMatchesRouter(bus: EventBus = getFallbackBus(), ai?: AiClient, push?: PushNotifier): Router {
+export function createMatchesRouter(
+  bus: EventBus = getFallbackBus(),
+  ai?: AiClient,
+  push?: PushNotifier,
+  viewers?: () => number,
+): Router {
   const router = Router();
 
   // Returns { matches: [...] } — one entry for the always-live demo match.
@@ -50,7 +55,7 @@ export function createMatchesRouter(bus: EventBus = getFallbackBus(), ai?: AiCli
   // Admin-only manual delivery. Uses the exact same locking path as the ticker.
   router.post('/:id/simulate', requireAuth, requireAdmin, async (req, res) => {
     const result = await produceNextBall(String(req.params.id));
-    await publishBallResult(bus, result, { ai, push });
+    await publishBallResult(bus, result, { ai, push, viewers });
     res.status(201).json(result);
   });
 

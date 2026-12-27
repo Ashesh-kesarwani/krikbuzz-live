@@ -167,7 +167,7 @@ describe('matches API', () => {
       if (published.type === 'ball') {
         expect(published.matchId).toBe('demo');
         expect(published.ball.seq).toBe(1);
-        expect(published.state.legalBalls).toBe(1);
+        expect(published.state.legalBalls).toBe(expectedLegal1);
         expect(typeof published.publishedAt).toBe('number');
       }
 

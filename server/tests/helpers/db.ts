@@ -3,6 +3,7 @@ import { seedDatabase, type SeedResult } from '../../src/db/seed';
 import { getPool } from '../../src/db/pool';
 
 const TABLES = [
+  'realtime_events',
   'push_subscriptions',
   'innings_summaries',
   'chat_messages',

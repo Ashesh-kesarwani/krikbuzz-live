@@ -4,8 +4,10 @@ import { env } from '../../config/env';
 import { getDirectPool } from '../../db/pool';
 import { AppError } from '../../http/errors';
 import type { EventBus } from '../../realtime/bus';
+import type { AiClient } from '../ai/provider';
 import { produceNextBall, type ProduceBallResult } from './engine';
 import { publishBallResult } from './publisher';
+import { cleanupOldCycles } from './retention';
 
 export interface SimulatorLogger {
   info: (message: string) => void;
@@ -25,6 +27,12 @@ export interface SimulatorOptions {
   /** Dedicated pool used ONLY for the session advisory lock connection. */
   directPool?: pg.Pool;
   logger?: SimulatorLogger;
+  /** AI client passed to the publisher (defaults to env config). */
+  ai?: AiClient;
+  /** Connected fans getter (e.g. () => hub.connectedFans); >0 enables LLM commentary per ball. */
+  viewers?: number | (() => number);
+  /** How often the simulator leader prunes very old completed cycles (defaults to env). */
+  cleanupIntervalMs?: number;
   /** Override for tests that want to observe results without a bus. */
   onProduced?: (result: ProduceBallResult) => Promise<void> | void;
 }
@@ -52,6 +60,9 @@ export class Simulator {
   private readonly leaderRetryMs: number;
   private readonly directPool: pg.Pool;
   private readonly logger: SimulatorLogger;
+  private readonly ai?: AiClient;
+  private readonly viewers?: number | (() => number);
+  private readonly cleanupIntervalMs: number;
   private readonly onProduced?: (result: ProduceBallResult) => Promise<void> | void;
   private readonly lockKey: string;
 
@@ -63,6 +74,7 @@ export class Simulator {
   private leaderPid: number | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
   private electionTimer: NodeJS.Timeout | null = null;
+  private cleanupTimer: NodeJS.Timeout | null = null;
   private nextTickAt = 0;
   private inFlight: Promise<void> | null = null;
 
@@ -74,6 +86,9 @@ export class Simulator {
     this.leaderRetryMs = options.leaderRetryMs ?? 250;
     this.directPool = options.directPool ?? getDirectPool();
     this.logger = options.logger ?? defaultLogger;
+    this.ai = options.ai;
+    this.viewers = options.viewers;
+    this.cleanupIntervalMs = options.cleanupIntervalMs ?? env.CYCLE_CLEANUP_INTERVAL_MS;
     this.onProduced = options.onProduced;
     this.lockKey = `krikbuzz:simulator:${this.matchId}`;
   }
@@ -102,8 +117,10 @@ export class Simulator {
     this.started = false;
     if (this.electionTimer) clearInterval(this.electionTimer);
     if (this.tickTimer) clearTimeout(this.tickTimer);
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
     this.electionTimer = null;
     this.tickTimer = null;
+    this.cleanupTimer = null;
     const inFlight = this.inFlight;
     if (this.leaderClient) {
       await this.releaseLeader(this.leaderClient);
@@ -154,6 +171,9 @@ export class Simulator {
       this.leaderPid = row.pid;
       this.leader = true;
       this.logger.info(`[simulator] instance ${this.bus.instanceId.slice(0, 8)} acquired leadership for ${this.matchId}`);
+
+      // Only the simulator leader prunes very old completed cycles, so two instances never duplicate work.
+      this.startRetention();
 
       // If this connection drops, Postgres releases the session lock; step down and re-enter standby.
       heldClient.on('error', (error) => {
@@ -253,7 +273,12 @@ export class Simulator {
 
     try {
       if (this.onProduced) await this.onProduced(result);
-      else await publishBallResult(this.bus, result);
+      else
+        await publishBallResult(this.bus, result, {
+          ai: this.ai,
+          viewers: this.viewers,
+          logger: (message) => this.logger.warn(message),
+        });
     } catch (error) {
       // The ball is already committed; never roll back or re-produce because publishing failed.
       this.logger.error(`[simulator] publish failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -266,5 +291,30 @@ export class Simulator {
     if (nextAt <= now) nextAt = now + 250;
     this.nextTickAt = nextAt;
     this.armTimer(Math.max(0, nextAt - now));
+  }
+
+  // ---------------------------------------------------------------- old-cycle retention
+
+  private startRetention(): void {
+    if (this.stopped) return;
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+    void this.runRetention();
+    this.cleanupTimer = setInterval(() => {
+      if (this.leader && !this.stopped) void this.runRetention();
+    }, this.cleanupIntervalMs);
+    this.cleanupTimer.unref?.();
+  }
+
+  private async runRetention(): Promise<void> {
+    try {
+      const result = await cleanupOldCycles();
+      if (result.deletedCycleIds.length > 0) {
+        this.logger.info(
+          `[retention] pruned ${result.deletedCycleIds.length} old cycle(s): ${result.deletedBalls} ball(s), ${result.deletedInnings} innings`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(`[retention] cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }

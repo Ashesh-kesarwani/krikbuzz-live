@@ -1,17 +1,18 @@
 import type { Ball } from '@krikbuzz/shared';
+import { env } from '../../config/env';
 import { getPool } from '../../db/pool';
 import type { EventBus } from '../../realtime/bus';
 import { guardAiCommentary } from '../ai/guards';
 import { AiCircuitOpenError, type AiClient } from '../ai/provider';
 
 /**
- * Async AI commentary upgrade for one delivery.
+ * AI commentary generation for one delivery.
  *
- * Every ball is stored and broadcast immediately with its deterministic template line, so the
- * live feed never waits on an LLM. When AI is available this runs afterwards: generate one line
- * from the ball's own data, run it through the commentary guard, update the stored row (only if
- * it still holds template text) and broadcast a `commentary` event so clients can replace the
- * line in place. Any failure leaves the template untouched.
+ * Live publishing calls generateGuardedBallCommentary before broadcasting a ball while at least
+ * one fan is connected (LLM text on the ball itself), and falls back to the deterministic
+ * template line when no fans are connected, the provider fails/times out, or the guard rejects
+ * the output. The explicit upgrade helper below generates, stores and broadcasts a separate
+ * `commentary` event for callers that still want the template-first upgrade flow.
  */
 
 export const COMMENTARY_SYSTEM_PROMPT = [
@@ -51,28 +52,38 @@ export function buildCommentaryPrompt(ball: Ball): CommentaryPrompt {
   };
 }
 
-export interface CommentaryUpgradeDeps {
-  bus: EventBus;
+export interface CommentaryGenerationDeps {
   ai: AiClient;
   logger?: (message: string) => void;
+  /** Per-call timeout cap; defaults to BALL_AI_TIMEOUT_MS. */
+  timeoutMs?: number;
 }
 
 /**
- * Try to upgrade one ball's stored commentary from template to AI.
- * Returns true when an AI line passed the guard, was stored and was broadcast.
+ * Generate one guarded, ball-data-only commentary line with the LLM.
+ * Returns null (keeping the deterministic template) when the provider is unavailable,
+ * fails/times out, or produces text that does not pass the commentary guard.
  */
-export async function upgradeBallCommentary(deps: CommentaryUpgradeDeps, ball: Ball): Promise<boolean> {
-  if (!deps.ai.available) return false;
+export async function generateGuardedBallCommentary(
+  deps: CommentaryGenerationDeps,
+  ball: Ball,
+): Promise<string | null> {
+  if (!deps.ai.available) return null;
   const logger = deps.logger ?? ((message: string) => console.warn(message));
 
   let raw: string;
   try {
-    raw = await deps.ai.complete({ ...buildCommentaryPrompt(ball), maxTokens: 80, temperature: 0.7 });
+    raw = await deps.ai.complete({
+      ...buildCommentaryPrompt(ball),
+      maxTokens: 80,
+      temperature: 0.7,
+      timeoutMs: deps.timeoutMs ?? env.BALL_AI_TIMEOUT_MS,
+    });
   } catch (error) {
     if (!(error instanceof AiCircuitOpenError)) {
       logger(`[ai] commentary generation failed for seq ${ball.seq}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    return false;
+    return null;
   }
 
   const guarded = guardAiCommentary(raw, {
@@ -91,25 +102,46 @@ export async function upgradeBallCommentary(deps: CommentaryUpgradeDeps, ball: B
   });
   if (!guarded.ok) {
     logger(`[ai] commentary rejected for seq ${ball.seq} (${guarded.reason}); keeping template line`);
-    return false;
+    return null;
   }
+  return guarded.value;
+}
 
-  // Only upgrade while the row still holds the template line: guards against two instances
-  // (e.g. admin /simulate racing the ticker) publishing two different AI lines for one ball.
+/**
+ * Store a guarded AI line only while the ball row still holds template text.
+ * Guards against two instances (e.g. admin /simulate racing the ticker) overwriting each other.
+ */
+export async function storeBallCommentary(ball: Ball, text: string): Promise<boolean> {
   const updated = await getPool().query(
     `UPDATE balls
         SET commentary = $3, commentary_source = 'ai'
       WHERE match_id = $1 AND seq = $2 AND commentary_source = 'template'
       RETURNING seq`,
-    [ball.matchId, ball.seq, guarded.value],
+    [ball.matchId, ball.seq, text],
   );
-  if (!updated.rowCount) return false;
+  return (updated.rowCount ?? 0) > 0;
+}
+
+export interface CommentaryUpgradeDeps extends CommentaryGenerationDeps {
+  bus: EventBus;
+}
+
+/**
+ * Background-style upgrade helper: generate + guard an AI line, store it if still template,
+ * and broadcast a `commentary` event. Live publishing now calls generateGuardedBallCommentary
+ * before broadcasting the ball (while fans are connected); this helper stays available for
+ * explicit callers/tests and is idempotent per ball.
+ */
+export async function upgradeBallCommentary(deps: CommentaryUpgradeDeps, ball: Ball): Promise<boolean> {
+  const text = await generateGuardedBallCommentary(deps, ball);
+  if (!text) return false;
+  if (!(await storeBallCommentary(ball, text))) return false;
 
   await deps.bus.publish({
     type: 'commentary',
     matchId: ball.matchId,
     seq: ball.seq,
-    text: guarded.value,
+    text,
     source: 'ai',
   });
   return true;
