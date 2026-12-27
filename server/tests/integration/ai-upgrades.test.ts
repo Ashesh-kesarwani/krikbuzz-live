@@ -122,7 +122,7 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     await closePools();
   });
 
-  it('gives a ball its AI commentary line before broadcasting when at least one fan is connected', async () => {
+  it('broadcasts the ball immediately then upgrades its AI commentary in the background', async () => {
     const result = await produceNextBall('demo', { planner: allDots });
     expect(result.ball.seq).toBe(1);
     expect(result.ball.commentarySource).toBe('template');
@@ -133,13 +133,14 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     const outcome = await publishBallResult(bus, result, { ai, viewers: 1, logger: silent });
     await outcome.pending;
 
-    // Live ball already carries the guarded AI line; no follow-up commentary event is needed.
-    expect(events.map((event) => event.type)).toEqual(['ball']);
+    expect(events.map((event) => event.type)).toEqual(['ball', 'commentary']);
     const ballEvent = events[0]!;
     if (ballEvent.type !== 'ball') throw new Error('expected ball event');
-    expect(ballEvent.ball.commentary).toBe(aiLine);
-    expect(ballEvent.ball.commentarySource).toBe('ai');
-    expect(ballEvent.state.lastBall).toMatchObject({ seq: 1, commentary: aiLine, commentarySource: 'ai' });
+    expect(ballEvent.ball.commentary).toBe(result.ball.commentary);
+    expect(ballEvent.ball.commentarySource).toBe('template');
+    const commentaryEvent = events[1]!;
+    if (commentaryEvent.type !== 'commentary') throw new Error('expected commentary event');
+    expect(commentaryEvent).toMatchObject({ type: 'commentary', seq: 1, text: aiLine, source: 'ai' });
     expect(await ballRow(1)).toEqual({ commentary: aiLine, commentary_source: 'ai' });
 
     // A second upgrade attempt for the same ball must not overwrite or re-broadcast.
@@ -149,7 +150,45 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     );
     expect(second).toBe(false);
     expect(await ballRow(1)).toEqual({ commentary: aiLine, commentary_source: 'ai' });
-    expect(events.filter((event) => event.type === 'commentary')).toHaveLength(0);
+    expect(events.filter((event) => event.type === 'commentary')).toHaveLength(1);
+  });
+
+  it('never delays ball broadcast for a slow or failing LLM', async () => {
+    let release: (value: string) => void = () => undefined;
+    const pending = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const slowAi: AiClient = {
+      kind: 'groq',
+      available: true,
+      complete: () => pending,
+    };
+
+    const result = await produceNextBall('demo', { planner: allDots });
+    const started = Date.now();
+    const outcome = await publishBallResult(bus, result, { ai: slowAi, viewers: 1, logger: silent });
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(events.map((event) => event.type)).toEqual(['ball']);
+
+    release('Dot ball: Praveen Selvam beats Arjun Rane outside off in over 1.');
+    await outcome.pending;
+    expect(events.map((event) => event.type)).toEqual(['ball', 'commentary']);
+
+    // A provider error also cannot affect the already-broadcast ball.
+    events.length = 0;
+    const next = await produceNextBall('demo', { planner: allDots });
+    const failingAi: AiClient = {
+      kind: 'groq',
+      available: true,
+      complete: async () => {
+        throw new AiRequestError('provider unavailable');
+      },
+    };
+    const failed = await publishBallResult(bus, next, { ai: failingAi, viewers: 1, logger: silent });
+    expect(events.map((event) => event.type)).toEqual(['ball']);
+    await failed.pending;
+    expect(events.map((event) => event.type)).toEqual(['ball']);
+    expect((await ballRow(next.ball.seq)).commentary_source).toBe('template');
   });
 
   it('falls back to template per ball on guard failures/provider errors and skips AI when unavailable', async () => {
@@ -188,17 +227,18 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
         (event): event is Extract<RealtimeEvent, { type: 'ball' }> => event.type === 'ball' && event.ball.seq === seq,
       );
       expect(ballEvent).toBeDefined();
+      expect(ballEvent!.ball).toMatchObject({ commentary: templateLine, commentarySource: 'template' });
       if (seq < 4) {
         expect(row).toEqual({ commentary: templateLine, commentary_source: 'template' });
-        expect(ballEvent!.ball).toMatchObject({ commentary: templateLine, commentarySource: 'template' });
       } else {
         expect(row.commentary_source).toBe('ai');
         expect(row.commentary).toContain('gives Arjun Rane no room');
-        expect(ballEvent!.ball.commentarySource).toBe('ai');
       }
     }
 
-    expect(events.filter((event) => event.type === 'commentary')).toHaveLength(0);
+    const commentaryEvents = events.filter((event) => event.type === 'commentary');
+    expect(commentaryEvents).toHaveLength(1);
+    expect(commentaryEvents[0]).toMatchObject({ type: 'commentary', seq: 4, source: 'ai' });
     expect(logs.some((line) => line.includes('commentary rejected for seq 1'))).toBe(true);
     expect(logs.some((line) => line.includes('commentary rejected for seq 2'))).toBe(true);
     expect(logs.some((line) => line.includes('commentary generation failed for seq 3'))).toBe(true);
@@ -296,17 +336,12 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     expect(pendingSummaryCalls).toHaveLength(1);
     const summaryCall = pendingSummaryCalls[0]!;
 
-    // The live ball already carries AI commentary; template summary is stored and broadcast immediately.
-    expect(events.map((event) => event.type)).toEqual(['ball', 'summary']);
-    const ballEvent = events[0]!;
+    // The live ball is broadcast immediately with its template line; template summary is stored
+    // and broadcast without waiting for the still-pending summary AI call.
+    const ballEvent = events.find((event) => event.type === 'ball')!;
     if (ballEvent.type !== 'ball') throw new Error('expected ball event');
-    expect(ballEvent.ball).toMatchObject({ seq: 10, commentarySource: 'ai' });
-    expect(ballEvent.ball.commentary).toContain('OUT!');
-    const storedBall = await ballRow(10);
-    expect(storedBall.commentary_source).toBe('ai');
-    expect(storedBall.commentary).toBe(ballEvent.ball.commentary);
-
-    const templateEvent = events[1]!;
+    expect(ballEvent.ball).toMatchObject({ seq: 10, commentarySource: 'template' });
+    const templateEvent = events.find((event) => event.type === 'summary')!;
     if (templateEvent.type !== 'summary') throw new Error('expected summary event');
     expect(templateEvent.summary).toMatchObject({
       cycleId: info.cycleId,
@@ -351,7 +386,9 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
       summary: expectedSummary.summary,
       highlights: expectedSummary.highlights,
     });
-    expect(events.filter((event) => event.type === 'commentary')).toHaveLength(0);
+    const storedBall = await ballRow(10);
+    expect(storedBall.commentary_source).toBe('ai');
+    expect(events.filter((event) => event.type === 'commentary')).toHaveLength(1);
   });
 
   it('keeps the template summary when AI returns JSON with a hallucinated number or wrong shape', async () => {
@@ -389,7 +426,7 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     expect(await ballRow(10)).toMatchObject({ commentary_source: 'ai' });
   });
 
-  it('streams inline AI ball commentary, explicit commentary upgrades and summaries over WebSocket in order', async () => {
+  it('streams template balls immediately, background AI commentary upgrades and summaries over WebSocket in order', async () => {
     const rt = await startRealtimeServer(bus);
     let client: TestWsClient | null = null;
     try {
@@ -417,8 +454,8 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
       if (firstCommentary.type !== 'commentary') throw new Error('expected commentary');
       expect(firstCommentary.text).toContain('Dot ball');
 
-      // Ten wickets end the innings; with a fan connected every live ball carries AI commentary
-      // inline, and the eleventh ball triggers template + AI summary events.
+      // Ten wickets end the innings; every ball is broadcast immediately with its template line
+      // and upgraded in the background, then the innings triggers template + AI summary events.
       for (let i = 0; i < 10; i += 1) {
         const ball = await produceNextBall('demo', { planner: allWickets });
         const outcome = await publishBallResult(bus, ball, { ai, viewers: 1, logger: silent });
@@ -437,8 +474,8 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
       expect(ballFrames).toHaveLength(11);
       expect(ballFrames[0]).toMatchObject({ seq: 1, commentarySource: 'template' });
       for (const frame of ballFrames.slice(1)) {
-        expect(frame).toMatchObject({ commentarySource: 'ai' });
-        expect(frame.commentary).toContain('OUT!');
+        expect(frame).toMatchObject({ commentarySource: 'template' });
+        expect(frame.commentary).toMatch(/OUT|BOWLED|CAUGHT|LBW|STUMPED/);
       }
 
       const summaries = client.messages.filter((message) => message.type === 'summary');
@@ -455,7 +492,11 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
       expect(aiFrame.summary).toContain('were bowled out for 0/10');
 
       const commentaryFrames = client.messages.filter((message) => message.type === 'commentary');
-      expect(commentaryFrames).toHaveLength(1);
+      expect(commentaryFrames).toHaveLength(11);
+      for (const frame of ballFrames.slice(1)) {
+        const upgrade = commentaryFrames.find((message) => message.type === 'commentary' && message.seq === frame.seq);
+        expect(upgrade).toMatchObject({ type: 'commentary', source: 'ai' });
+      }
 
       // Every derived frame arrives after the ball it belongs to.
       const ballElevenIndex = client.messages.findIndex((message) => message.type === 'ball' && message.seq === 11);
@@ -499,8 +540,10 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     const bus = new MemoryEventBus();
     await bus.start();
     const ballEvents: Array<Extract<RealtimeEvent, { type: 'ball' }>> = [];
+    const commentaryEvents: Array<Extract<RealtimeEvent, { type: 'commentary' }>> = [];
     bus.subscribe((event) => {
       if (event.type === 'ball') ballEvents.push(event);
+      if (event.type === 'commentary') commentaryEvents.push(event);
     });
 
     let aiCalls = 0;
@@ -533,24 +576,21 @@ describe('viewer-aware AI commentary + innings summaries (Postgres integration)'
     });
     try {
       await simulator.start();
-      await waitUntil(() => ballEvents.length >= 2, 'two AI-commentated balls', 5000);
-      expect(ballEvents.slice(0, 2).every((event) => event.ball.commentarySource === 'ai')).toBe(true);
+      await waitUntil(() => commentaryEvents.length >= 2, 'two AI-upgraded balls', 5000);
+      expect(ballEvents.every((event) => event.ball.commentarySource === 'template')).toBe(true);
       expect(aiCalls).toBeGreaterThanOrEqual(2);
 
       viewers = 0;
-      // Wait for two template balls so any in-flight AI ball started before the switch is flushed.
-      await waitUntil(
-        () => ballEvents.filter((event) => event.ball.commentarySource === 'template').length >= 2,
-        'two template balls with no viewers',
-        5000,
-      );
+      // Wait for two balls after the switch so any in-flight AI upgrade started before it is flushed.
+      const ballsBeforeSwitch = ballEvents.length;
+      await waitUntil(() => ballEvents.length >= ballsBeforeSwitch + 2, 'two balls after viewers leave', 5000);
       const callsAfterNoViewers = aiCalls;
+      const commentaryAfterNoViewers = commentaryEvents.length;
       const ballsAfterNoViewers = ballEvents.length;
       await waitUntil(() => ballEvents.length >= ballsAfterNoViewers + 2, 'more template balls', 5000);
       expect(aiCalls).toBe(callsAfterNoViewers);
-      expect(
-        ballEvents.slice(ballsAfterNoViewers).every((event) => event.ball.commentarySource === 'template'),
-      ).toBe(true);
+      expect(commentaryEvents.length).toBe(commentaryAfterNoViewers);
+      expect(ballEvents.every((event) => event.ball.commentarySource === 'template')).toBe(true);
     } finally {
       await simulator.stop().catch(() => undefined);
       await directPool.end().catch(() => undefined);

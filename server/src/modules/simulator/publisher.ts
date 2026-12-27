@@ -1,7 +1,6 @@
-import type { Ball, MatchState } from '@krikbuzz/shared';
 import type { EventBus } from '../../realtime/bus';
 import { getDefaultAiClient, type AiClient } from '../ai/provider';
-import { generateGuardedBallCommentary, storeBallCommentary } from '../commentary/service';
+import { upgradeBallCommentary } from '../commentary/service';
 import { getLeaderboard } from '../predictions/service';
 import { getDefaultPushService, type PushNotifier } from '../push/service';
 import { ensureTemplateSummary, upgradeSummaryWithAi } from '../summaries/service';
@@ -14,8 +13,8 @@ export interface PublishOptions {
   push?: PushNotifier | null;
   /**
    * Connected fans at publish time (number or getter, e.g. hub.connectedFans).
-   * When > 0, every ball gets a guarded LLM commentary line before broadcast; when 0,
-   * no LLM call is made and the deterministic template is used.
+   * When > 0, a guarded LLM commentary line is generated in the background and upgrades the
+   * already-broadcast template ball; when 0, no LLM call is made.
    */
   viewers?: number | (() => number);
   logger?: (message: string) => void;
@@ -33,15 +32,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function withUpgradedBall(state: MatchState, ball: Ball): MatchState {
-  const swap = (candidate: Ball): Ball => (candidate.seq === ball.seq ? ball : candidate);
-  return {
-    ...state,
-    lastBall: state.lastBall ? swap(state.lastBall) : state.lastBall,
-    thisOver: state.thisOver.map(swap),
-  };
-}
-
 function resolveViewers(viewers: PublishOptions['viewers']): number {
   if (typeof viewers === 'function') return viewers();
   return viewers ?? 0;
@@ -49,13 +39,13 @@ function resolveViewers(viewers: PublishOptions['viewers']): number {
 
 /**
  * Publish a produced ball and all events that follow from it, in order:
- *   1. `ball` (live) — with LLM commentary when at least one fan is connected and a provider
- *      succeeds, otherwise the stored deterministic template line. It is always first so
- *      scores update before anything derived from them.
+ *   1. `ball` (live) — broadcast immediately with the stored deterministic template line so
+ *      scores update right away and no LLM call can ever delay the feed.
  *   2. `predictions_settled` and refreshed `leaderboard` events when an over settled picks.
  *   3. `summary` (template, stored immediately) when the delivery ended an innings.
- *   4. In the background, never blocking the feed: an AI innings-summary upgrade (only while
- *      fans are watching) -> `summary`, and a Web Push notification when a wicket falls.
+ *   4. In the background, never blocking the feed: an AI commentary upgrade (only while fans
+ *      are watching) -> `commentary` event, an AI innings-summary upgrade -> `summary`, and a
+ *      Web Push notification when a wicket falls.
  */
 export async function publishBallResult(
   bus: EventBus,
@@ -68,21 +58,8 @@ export async function publishBallResult(
   const matchId = result.state.matchId;
   const watching = resolveViewers(options.viewers) > 0;
 
-  let ball = result.ball;
-  let state = result.state;
-  if (watching && ai.available && ball.commentarySource === 'template') {
-    const aiLine = await generateGuardedBallCommentary({ ai, logger }, ball);
-    if (aiLine) {
-      try {
-        if (await storeBallCommentary(ball, aiLine)) {
-          ball = { ...ball, commentary: aiLine, commentarySource: 'ai' };
-          state = withUpgradedBall(state, ball);
-        }
-      } catch (error) {
-        logger(`[commentary] could not store AI line for seq ${ball.seq}: ${errorMessage(error)}`);
-      }
-    }
-  }
+  const ball = result.ball;
+  const state = result.state;
 
   await bus.publish({
     type: 'ball',
@@ -91,6 +68,15 @@ export async function publishBallResult(
     state,
     publishedAt: Date.now(),
   });
+
+  const tasks: Promise<void>[] = [];
+  if (watching && ai.available && ball.commentarySource === 'template') {
+    tasks.push(
+      upgradeBallCommentary({ bus, ai, logger }, ball)
+        .then(() => undefined)
+        .catch((error) => logger(`[commentary] AI upgrade failed for seq ${ball.seq}: ${errorMessage(error)}`)),
+    );
+  }
 
   const settlement = result.settlement;
   if (settlement && settlement.settled > 0) {
@@ -136,8 +122,6 @@ export async function publishBallResult(
       reason,
     });
   }
-
-  const tasks: Promise<void>[] = [];
 
   if (result.inningsEnded) {
     const info = result.inningsEnded;
