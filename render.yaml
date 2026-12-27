@@ -1,0 +1,58 @@
+# Krikbuzz Live — zero-budget Render Blueprint (1 free web service, Singapore)
+#
+# One free Node web service serves both the API/WebSocket backend and the built React SPA
+# (web/dist) on the same origin. Postgres is external (Supabase free Session pooler);
+# Redis is optional (leave REDIS_URL unset or use Upstash free — the app falls back to its
+# Postgres realtime_events outbox when Redis is down or absent).
+#
+# Create the Supabase project first, then use "New + -> Blueprint" in Render and paste the
+# free Session pooler connection string when prompted for DATABASE_URL. Do not commit secrets.
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    numInstances: 1
+    autoDeploy: true
+    # --include=dev keeps tsup/vite/tsx available even though NODE_ENV=production is set below.
+    buildCommand: npm install --include=dev && npm run build
+    # Idempotent migrations + seed of the demo match/admin/fan, then start the API + static SPA.
+    # Seeding never resets seq, cycles, balls or user-created data.
+    startCommand: npm run db:setup -w server && npm run start -w server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Supabase -> Connect -> Session pooler URI (port 5432, IPv4-compatible, sslmode=require).
+      # Used for normal traffic, migrations and the simulator's Postgres advisory locks.
+      - key: DATABASE_URL
+        sync: false
+      # Render generates strong random values once; view/copy them in Dashboard -> Environment.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_ADMIN_EMAIL
+        value: admin@krikbuzz.local
+      - key: SEED_ADMIN_NAME
+        value: Krikbuzz Admin
+      - key: SEED_ADMIN_PASSWORD
+        generateValue: true
+      - key: SEED_FAN_EMAIL
+        value: fan@krikbuzz.local
+      - key: SEED_FAN_NAME
+        value: Demo Fan
+      - key: SEED_FAN_PASSWORD
+        generateValue: true
+      - key: WEB_ORIGIN
+        value: http://localhost:5173
+      - key: SIMULATOR_ENABLED
+        value: "true"
+      - key: DEMO_OVERS
+        value: "20"
+      - key: DEMO_BALL_INTERVAL_MS
+        value: "2500"
+      # Add GROQ_API_KEY / GEMINI_API_KEY (and optionally REDIS_URL) in Dashboard -> Environment
+      # after the first deploy. Leaving them unset is valid: templates/rules and in-memory bus work.
+      - key: AI_PROVIDER
+        value: auto
